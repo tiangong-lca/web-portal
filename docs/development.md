@@ -1,6 +1,6 @@
 ---
 lastReviewedAt: 2026-12-22
-lastReviewedCommit: 24cf384438a76bc4549d30d0bb630fc6bf974286
+lastReviewedCommit: ecef2c297e067b6824d6a958a5fdb0acfb86b23a
 title: Portal development workflow
 docType: guide
 scope: repo
@@ -8,7 +8,7 @@ status: active
 authoritative: true
 owner: tiangong-lca-portal
 language: en
-lastReviewedNote: "Portal #250 reviewed scoped jsdom>parse5 8.1.1 override and transitive lockfile security updates (probe-image-size 7.5.0, semver 6.3.2/7.8.6); toolchain, validation gates, and development workflow remain unchanged."
+lastReviewedNote: "Adopted @playwright/test 1.66.0, @testing-library/user-event 14.6.15, waitFor stabilization on ShortlistRemoval, and scoped dev overrides for glob 14.0.6 and fflate 0.8.3; toolchain and development workflow remain unchanged."
 whenToUse:
   - when setting up Portal, choosing local checks, or using Storybook MCP and project skills
   - when changing repository tooling or documentation governance

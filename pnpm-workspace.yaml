@@ -35,6 +35,10 @@ overrides:
   "jsdom>parse5": "8.1.1"
   # GHSA-rfgr-cjwv-66j6: patch Babel's semver 6.x range to 6.3.2 without changing major API.
   "semver@^6": "6.3.2"
+  # GHSA-qxr8-q827-836c / GHSA-c859-jr93-m5j4: upgrade Storybook docgen's dev-only glob/minimatch chain.
+  "@joshwooding/vite-plugin-react-docgen-typescript>glob": "14.0.6"
+  # GHSA-px8p-9vwx-vf98: patch mapshaper's fflate ZIP64 infinite loop.
+  "mapshaper>fflate": "0.8.3"
   "ws@^8": ">=8.23.0"
 pnpmfile: scripts/pnpm-hooks.cjs
 minimumReleaseAgeExclude:

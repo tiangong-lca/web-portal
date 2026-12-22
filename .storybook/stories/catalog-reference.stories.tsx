@@ -413,7 +413,7 @@ export const ShortlistRemoval: Story = {
       name: new RegExp(`^${m.CatalogReference.unsave}:`),
     }))
       await userEvent.click(button);
-    await expect(dialog.getByText(m.CatalogReference.shortlistEmpty)).toBeVisible();
+    await waitFor(() => expect(dialog.getByText(m.CatalogReference.shortlistEmpty)).toBeVisible());
     await userEvent.click(dialog.getByRole("button", { name: m.CatalogReference.back }));
     await waitFor(() => expect(body.queryByRole("dialog")).not.toBeInTheDocument());
     await expect(canvas.getByRole("button", { name: `${m.Common.collections} 0` })).toBeVisible();

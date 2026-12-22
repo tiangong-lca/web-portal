@@ -1,6 +1,6 @@
 ---
-lastReviewedAt: 2026-12-18
-lastReviewedCommit: f5ed504a3920afc9fe092ed4b35150e11037740d
+lastReviewedAt: 2026-12-22
+lastReviewedCommit: ecef2c297e067b6824d6a958a5fdb0acfb86b23a
 title: Portal UI and component standards
 docType: contract
 scope: repo
@@ -8,7 +8,7 @@ status: active
 authoritative: true
 owner: tiangong-lca-portal
 language: zh-CN
-lastReviewedNote: "Portal #244 reviewed the directly supplied team profile, four localized institution labels and separate 23-person Storybook composition. Release review also covered the regenerated map worker and unchanged map geometry, layout and styling."
+lastReviewedNote: "Reviewed ShortlistRemoval Storybook interaction waitFor stabilization under @playwright/test 1.66.0 and @testing-library/user-event 14.6.15; UI contract, components, and visual layout remain unchanged."
 whenToUse:
   - when changing shared UI, branding, localization, accessibility or Storybook scenarios
 whenToUpdate:

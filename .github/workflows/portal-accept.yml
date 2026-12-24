@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   portal:
-    uses: tiangong-lca/web-portal/.github/workflows/portal-fixed.yml@8b44136a30f7ecdadaf10356b1464c5377bb8f62
+    uses: tiangong-lca/web-portal/.github/workflows/portal-fixed.yml@444a609e6ab079ea5760d5389f649e304d9daca8
   verify:
     if: always()
     needs: portal

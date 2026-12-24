@@ -12,12 +12,7 @@ concurrency:
 jobs:
   plan:
     if: >-
-      github.repository_id == '1346265998' &&
-      github.event_name == 'push' &&
-      github.ref == 'refs/heads/ci/portal-joint-dd3797bd' &&
-      github.actor_id == '31125281' &&
-      (github.triggering_actor == 'linancn' || github.triggering_actor == 'tg-ci-140-6ec260[bot]') &&
-      github.workflow_ref == 'tiangong-lca/web-portal/.github/workflows/portal-accept.yml@refs/heads/ci/portal-joint-dd3797bd'
+      github.repository_id == '1346265998' && github.event_name == 'push' && github.ref == 'refs/heads/ci/portal-joint-dd3797bd' && github.actor_id == '31125281' && (github.triggering_actor == 'linancn' || github.triggering_actor == 'tg-ci-140-6ec260[bot]') && github.workflow_ref == 'tiangong-lca/web-portal/.github/workflows/portal-accept.yml@refs/heads/ci/portal-joint-dd3797bd'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:

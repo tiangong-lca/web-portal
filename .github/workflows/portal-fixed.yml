@@ -1,0 +1,486 @@
+name: Portal fixed acceptance
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: portal-ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  plan:
+    if: >-
+      github.repository_id == '1346265998' &&
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/ci/portal-joint-dd3797bd' &&
+      github.actor_id == '31125281' &&
+      (github.triggering_actor == 'linancn' || github.triggering_actor == 'tg-ci-140-6ec260[bot]') &&
+      github.workflow_ref == 'tiangong-lca/web-portal/.github/workflows/portal-accept.yml@refs/heads/ci/portal-joint-dd3797bd'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      mode: ${{ steps.classify.outputs.mode }}
+      # The controller uses an App-initiated retry for a hosted recovery.
+      main_runner: >-
+        ${{ github.triggering_actor == 'linancn' && 'tg-portal-accept-dd3797bd' || 'ubuntu-latest' }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+
+      - name: Classify CI lane (fail-closed)
+        id: classify
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HAS_FULL_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" != "pull_request" ] || [ "$HAS_FULL_LABEL" = "true" ]; then
+            echo "mode=full" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ -z "$BASE_SHA" ] || ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            echo "mode=full" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          docs_only="true"
+          file_count=0
+          while IFS= read -r file; do
+            [ -n "$file" ] || continue
+            file_count=$((file_count + 1))
+            case "$file" in
+              AGENTS.md|README.md|docs/*|.docpact/*) ;;
+              *)
+                docs_only="false"
+                break
+                ;;
+            esac
+          done < <(git diff --name-only "$BASE_SHA" HEAD)
+          if [ "$file_count" -gt 0 ] && [ "$docs_only" = "true" ]; then
+            echo "mode=docs-only" >> "$GITHUB_OUTPUT"
+          else
+            echo "mode=full" >> "$GITHUB_OUTPUT"
+          fi
+
+  static:
+    needs: plan
+    runs-on: ${{ needs.plan.outputs.main_runner || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    env:
+      PORTAL_DATA_BRANDS: tiangong_lca
+      PORTAL_EDGE_HMAC_SECRET: portal_bundle_secret_sentinel_v1
+      PORTAL_INDEX_FEED_SECRET: portal_feed_secret_sentinel_v1
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+
+      - name: Enable exact pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@11.24.0 --activate
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run docs-only format check
+        if: needs.plan.outputs.mode == 'docs-only'
+        run: pnpm check:toolchain && pnpm format:check
+
+      - name: Run static and unit gates
+        if: needs.plan.outputs.mode != 'docs-only'
+        env:
+          SITE_URL: http://localhost:3000
+        run: pnpm check
+
+      - name: Audit vulnerabilities
+        if: needs.plan.outputs.mode != 'docs-only'
+        run: pnpm check:vulnerabilities
+
+  browser-build:
+    needs: plan
+    outputs:
+      local-receipt: ${{ steps.publish.outputs.receipt }}
+      build-id: ${{ steps.upload.outputs.artifact-id }}
+    if: needs.plan.outputs.mode != 'docs-only'
+    runs-on: ${{ needs.plan.outputs.main_runner || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    env:
+      PORTAL_DATA_BRANDS: tiangong_lca
+      PORTAL_EDGE_HMAC_SECRET: portal_bundle_secret_sentinel_v1
+      PORTAL_INDEX_FEED_SECRET: portal_feed_secret_sentinel_v1
+      BAIDU_SITE_VERIFICATION: ci-public-baidu-marker
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+
+      - name: Enable exact pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@11.24.0 --activate
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build equivalent TianGong browser inputs once
+        run: node scripts/run-production-e2e.mjs --build-only
+
+      - name: Publish verified build to the isolated cache
+        if: runner.environment == 'self-hosted'
+        id: publish
+        continue-on-error: true
+        run: bash scripts/ci-build-cache.sh publish
+
+      - name: Upload exact production build
+        if: steps.publish.outputs.receipt == ''
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: portal-e2e-build-${{ github.sha }}-${{ github.run_attempt }}
+          path: test-results/ci-production-build/*
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
+  browser-core:
+    needs: [plan, browser-build]
+    if: needs.plan.outputs.mode != 'docs-only'
+    runs-on: ${{ needs.plan.outputs.main_runner || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    env:
+      PORTAL_DATA_BRANDS: tiangong_lca
+      PORTAL_EDGE_HMAC_SECRET: portal_bundle_secret_sentinel_v1
+      PORTAL_INDEX_FEED_SECRET: portal_feed_secret_sentinel_v1
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+
+      - name: Enable exact pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@11.24.0 --activate
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Restore Playwright Chromium cache
+        if: runner.environment != 'self-hosted'
+        id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-chromium-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - name: Install Chromium
+        run: |
+          if [ "${{ runner.environment }}" = "self-hosted" ]; then
+            node --input-type=module -e 'import { chromium } from "@playwright/test"; const browser = await chromium.launch({ channel: "chromium" }); await browser.close()'
+          elif [ "${{ steps.playwright-cache.outputs.cache-hit }}" = "true" ]; then
+            pnpm exec playwright install-deps chromium
+          else
+            pnpm exec playwright install --with-deps chromium
+          fi
+      # The checker is a generated public snapshot: the authoritative repository is private, so CI
+      # verifies the committed bytes against the manifest instead of checking it out.
+      - name: Verify the vendored shared SEO checker
+        run: python3 scripts/verify-vendored-seo.py
+
+      - name: Fetch exact build from the isolated cache
+        if: needs.browser-build.outputs.local-receipt != ''
+        env:
+          BUILD_RECEIPT: ${{ needs.browser-build.outputs.local-receipt }}
+        run: bash scripts/ci-build-cache.sh fetch
+
+      - name: Download exact TianGong production build
+        if: needs.browser-build.outputs.local-receipt == ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.browser-build.outputs.build-id || 'missing-producer-id' }}
+          merge-multiple: true
+          digest-mismatch: error
+          path: test-results/ci-production-build
+
+      - name: Production integration gates (shard 1/4)
+        env:
+          SEO_CHECKER_PATH: ${{ github.workspace }}/scripts/vendor/workspace-seo/check.py
+          PORTAL_SEO_EVIDENCE: "1"
+          BAIDU_SITE_VERIFICATION: ci-public-baidu-marker
+        run: node scripts/ci-e2e-shard.mjs --shard 1 --total 4 --reuse-build
+
+      - name: Upload shared SEO checker report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: portal-seo-checker-report
+          path: test-results/**/seo-report.json
+          if-no-files-found: warn
+
+  browser-secondary:
+    name: browser-secondary (shard ${{ matrix.shard }}/4)
+    needs: [plan, browser-build]
+    if: needs.plan.outputs.mode != 'docs-only'
+    runs-on: ${{ needs.plan.outputs.main_runner || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [2, 3, 4]
+    env:
+      PORTAL_DATA_BRANDS: tiangong_lca
+      PORTAL_EDGE_HMAC_SECRET: portal_bundle_secret_sentinel_v1
+      PORTAL_INDEX_FEED_SECRET: portal_feed_secret_sentinel_v1
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+
+      - name: Enable exact pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@11.24.0 --activate
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Restore Playwright Chromium cache
+        if: runner.environment != 'self-hosted'
+        id: playwright-secondary-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-chromium-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - name: Install Chromium
+        run: |
+          if [ "${{ runner.environment }}" = "self-hosted" ]; then
+            node --input-type=module -e 'import { chromium } from "@playwright/test"; const browser = await chromium.launch({ channel: "chromium" }); await browser.close()'
+          elif [ "${{ steps.playwright-secondary-cache.outputs.cache-hit }}" = "true" ]; then
+            pnpm exec playwright install-deps chromium
+          else
+            pnpm exec playwright install --with-deps chromium
+          fi
+
+      - name: Fetch exact build from the isolated cache
+        if: needs.browser-build.outputs.local-receipt != ''
+        env:
+          BUILD_RECEIPT: ${{ needs.browser-build.outputs.local-receipt }}
+        run: bash scripts/ci-build-cache.sh fetch
+
+      - name: Download exact TianGong production build
+        if: needs.browser-build.outputs.local-receipt == ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.browser-build.outputs.build-id || 'missing-producer-id' }}
+          merge-multiple: true
+          digest-mismatch: error
+          path: test-results/ci-production-build
+
+      - name: Production integration gates (shard ${{ matrix.shard }}/4)
+        env:
+          BAIDU_SITE_VERIFICATION: ci-public-baidu-marker
+        run: node scripts/ci-e2e-shard.mjs --shard ${{ matrix.shard }} --total 4 --reuse-build
+
+  browser:
+    if: ${{ always() }}
+    needs: [plan, browser-core, browser-secondary]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require browser shards
+        env:
+          MODE: ${{ needs.plan.outputs.mode }}
+          PLAN_RESULT: ${{ needs.plan.result }}
+          CORE_RESULT: ${{ needs.browser-core.result }}
+          SECONDARY_RESULT: ${{ needs.browser-secondary.result }}
+        run: |
+          set -euo pipefail
+          test "$PLAN_RESULT" = success
+          if [ "$MODE" = "docs-only" ]; then
+            test "$CORE_RESULT" = skipped -o "$CORE_RESULT" = success
+            test "$SECONDARY_RESULT" = skipped -o "$SECONDARY_RESULT" = success
+          else
+            test "$CORE_RESULT" = success
+            test "$SECONDARY_RESULT" = success
+          fi
+
+  atlas-parity:
+    needs: plan
+    if: needs.plan.outputs.mode != 'docs-only'
+    runs-on: ${{ needs.plan.outputs.main_runner || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    env:
+      PORTAL_DATA_BRANDS: tiangong_lca
+      PORTAL_EDGE_HMAC_SECRET: portal_bundle_secret_sentinel_v1
+      PORTAL_INDEX_FEED_SECRET: portal_feed_secret_sentinel_v1
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+
+      - name: Enable exact pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@11.24.0 --activate
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Restore Playwright Chromium cache
+        if: runner.environment != 'self-hosted'
+        id: playwright-atlas-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-chromium-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - name: Install Chromium
+        run: |
+          if [ "${{ runner.environment }}" = "self-hosted" ]; then
+            node --input-type=module -e 'import { chromium } from "@playwright/test"; const browser = await chromium.launch({ channel: "chromium" }); await browser.close()'
+          elif [ "${{ steps.playwright-atlas-cache.outputs.cache-hit }}" = "true" ]; then
+            pnpm exec playwright install-deps chromium
+          else
+            pnpm exec playwright install --with-deps chromium
+          fi
+
+      - name: Atlas production route and presentation parity
+        env:
+          PORTAL_BRAND: atlas
+        run: pnpm test:e2e -- tests/e2e/site-presentation.spec.ts tests/e2e/product-shell.spec.ts tests/e2e/saved-datasets.spec.ts --grep "site presentation|renders public search|HTML-first search to two-member comparison|secondary tools"
+
+  components-shard:
+    name: components (shard ${{ matrix.shard }})
+    needs: plan
+    if: needs.plan.outputs.mode != 'docs-only'
+    runs-on: ${{ needs.plan.outputs.main_runner || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1/4", "2/4", "3/4", "4/4"]
+    env:
+      PORTAL_DATA_BRANDS: tiangong_lca
+      PORTAL_EDGE_HMAC_SECRET: portal_bundle_secret_sentinel_v1
+      PORTAL_INDEX_FEED_SECRET: portal_feed_secret_sentinel_v1
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+
+      - name: Enable exact pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@11.24.0 --activate
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build component workspace
+        if: matrix.shard == '1/4'
+        run: pnpm build:storybook
+
+      - name: Restore Playwright Chromium cache
+        if: runner.environment != 'self-hosted'
+        id: playwright-components-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-chromium-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - name: Install Chromium
+        run: |
+          if [ "${{ runner.environment }}" = "self-hosted" ]; then
+            node --input-type=module -e 'import { chromium } from "@playwright/test"; const browser = await chromium.launch({ channel: "chromium" }); await browser.close()'
+          elif [ "${{ steps.playwright-components-cache.outputs.cache-hit }}" = "true" ]; then
+            pnpm exec playwright install-deps chromium
+          else
+            pnpm exec playwright install --with-deps chromium
+          fi
+
+      - name: Run component interaction and accessibility gates
+        run: pnpm test:storybook --shard=${{ matrix.shard }}
+
+  components:
+    if: ${{ always() }}
+    needs: [plan, components-shard]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require component shards
+        env:
+          MODE: ${{ needs.plan.outputs.mode }}
+          PLAN_RESULT: ${{ needs.plan.result }}
+          SHARDS_RESULT: ${{ needs.components-shard.result }}
+        run: |
+          set -euo pipefail
+          test "$PLAN_RESULT" = success
+          if [ "$MODE" = "docs-only" ]; then
+            test "$SHARDS_RESULT" = skipped -o "$SHARDS_RESULT" = success
+          else
+            test "$SHARDS_RESULT" = success
+          fi
+
+  validate:
+    if: ${{ always() }}
+    needs: [plan, static, browser, atlas-parity, components]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all gates
+        env:
+          MODE: ${{ needs.plan.outputs.mode }}
+          PLAN_RESULT: ${{ needs.plan.result }}
+          STATIC_RESULT: ${{ needs.static.result }}
+          BROWSER_RESULT: ${{ needs.browser.result }}
+          ATLAS_PARITY_RESULT: ${{ needs.atlas-parity.result }}
+          COMPONENTS_RESULT: ${{ needs.components.result }}
+        run: |
+          set -euo pipefail
+          test "$PLAN_RESULT" = success
+          test "$STATIC_RESULT" = success
+          test "$BROWSER_RESULT" = success
+          test "$COMPONENTS_RESULT" = success
+          if [ "$MODE" = "docs-only" ]; then
+            test "$ATLAS_PARITY_RESULT" = skipped -o "$ATLAS_PARITY_RESULT" = success
+          else
+            test "$ATLAS_PARITY_RESULT" = success
+          fi

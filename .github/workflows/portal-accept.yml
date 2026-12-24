@@ -1,0 +1,19 @@
+name: Isolated Portal qualification
+on:
+  push:
+    branches: [ci/portal-joint-dd3797bd]
+permissions:
+  contents: read
+jobs:
+  portal:
+    uses: tiangong-lca/web-portal/.github/workflows/portal-fixed.yml@8b44136a30f7ecdadaf10356b1464c5377bb8f62
+  verify:
+    if: always()
+    needs: portal
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Require a complete Portal validation
+        env:
+          RESULT: ${{ needs.portal.result }}
+        run: test "$RESULT" = success

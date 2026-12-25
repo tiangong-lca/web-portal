@@ -1134,7 +1134,7 @@ tiangong-lca-portal/
 ```json
 {
   "installCommand": "pnpm --config.public-hoist-pattern='*' install --frozen-lockfile",
-  "buildCommand": "pnpm --config.public-hoist-pattern='*' build",
+  "buildCommand": "pnpm_config_verify_deps_before_run=false pnpm build",
   "outputDirectory": ".next",
   "nodeVersion": "24.18.0",
   "cloudFunctions": {
@@ -1148,7 +1148,7 @@ tiangong-lca-portal/
 
 `na-ashburn` 与当前 Supabase/Edge 的 US East 入口接近，是初始候选。是否增加中国大陆 region 必须依据 ICP、目标域名和实测后决定；不能仅凭用户所在地猜测。`nodeVersion=24.18.0` 只控制构建；EdgeOne 托管 Cloud Functions/Next SSR 当前实测为 Node `v20.19.3`，不能通过该字段切换到 24，服务端代码必须继续满足 Node 20 runtime boundary。
 
-EdgeOne 的 Next.js 打包插件需要从根目录的 `node_modules` 解析间接依赖。平台安装和构建命令都启用公开提升，避免 pnpm 在构建前重新安装依赖。保留锁文件校验。本地开发和常规 CI 继续使用 pnpm 默认的隔离布局。
+EdgeOne 的 Next.js 打包插件需要从根目录的 `node_modules` 解析间接依赖。平台安装时启用公开提升并校验锁文件。构建及其子脚本沿用此次安装结果，避免 pnpm 11 在运行前按默认布局自动重装。本地开发和常规 CI 继续使用 pnpm 默认的隔离布局。
 
 EdgeOne 只配置 Production 环境变量：
 

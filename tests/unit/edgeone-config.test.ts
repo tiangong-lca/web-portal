@@ -11,7 +11,7 @@ describe("EdgeOne deployment configuration", () => {
     expect(configuration.installCommand).toBe(
       "pnpm --config.public-hoist-pattern='*' install --frozen-lockfile",
     );
-    expect(configuration.buildCommand).toBe("pnpm --config.public-hoist-pattern='*' build");
+    expect(configuration.buildCommand).toBe("pnpm_config_verify_deps_before_run=false pnpm build");
   });
 
   it("uses the current Cloud Functions duration and region fields", () => {

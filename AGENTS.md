@@ -16,9 +16,9 @@ checkPaths:
   - docs/development.md
   - docs/ui-system.md
   - .docpact/config.yaml
-lastReviewedAt: 2026-11-29
-lastReviewedCommit: 4d8155d642ce92406ea74431e80802ce3f31c00f
-lastReviewedNote: "Portal #166: reviewed preserved Main business/runtime/ownership boundaries with the original React/MSW addon and Actions scope; source preparation grants no Main merge or production authority."
+lastReviewedAt: 2026-12-29
+lastReviewedCommit: cd4e9c04cf3e79bc834ca0e05989ad214dd462d0
+lastReviewedNote: "Reviewed repository contract against fail-closed trusted PR self-hosted CI routing, 2+2 E2E/Storybook sharding, and prebuilt SHA256-verified docpact 0.1.9; product, privacy, and delivery boundaries remain unchanged."
 related:
   - docs/development.md
   - docs/ui-system.md

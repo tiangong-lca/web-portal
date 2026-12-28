@@ -16,9 +16,9 @@ checkPaths:
   - AGENTS.md
   - docs/design-plan.md
   - package.json
-lastReviewedAt: 2026-11-29
-lastReviewedCommit: 4d8155d642ce92406ea74431e80802ce3f31c00f
-lastReviewedNote: "Portal #166: reviewed current Main setup/toolchain and unchanged validation commands against the composed React/MSW/Actions graph; full runtime qualification remains separate."
+lastReviewedAt: 2026-12-29
+lastReviewedCommit: cd4e9c04cf3e79bc834ca0e05989ad214dd462d0
+lastReviewedNote: "Reviewed Portal README against fail-closed trusted PR CI runner routing and prebuilt docpact 0.1.9; local development commands and deployment architecture remain unchanged."
 related:
   - docs/development.md
   - docs/ui-system.md

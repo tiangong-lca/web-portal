@@ -20,9 +20,26 @@ jobs:
     timeout-minutes: 5
     outputs:
       mode: ${{ steps.classify.outputs.mode }}
-      # Only this exact main workflow can use the restricted ephemeral runner group.
+      # Fail-Closed: route trusted same-repo pushes, PRs, and manual dispatches to .130 when CI_LOCAL_PLATFORMS includes linux-x64 (or legacy CI_ISOLATED_MAIN on main push).
       main_runner: >-
-        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'tiangong-lca/web-portal' && github.workflow_ref == 'tiangong-lca/web-portal/.github/workflows/ci.yml@refs/heads/main' && vars.CI_ISOLATED_MAIN == 'true' && 'tg-portal-main' || 'ubuntu-latest' }}
+        ${{
+          (
+            github.repository == 'tiangong-lca/web-portal' &&
+            github.repository_id == '1346265998' &&
+            github.repository_owner_id == '327771381' &&
+            github.actor != 'dependabot[bot]' &&
+            (
+              (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.workflow_ref == 'tiangong-lca/web-portal/.github/workflows/ci.yml@refs/heads/main') ||
+              (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]') ||
+              github.event_name == 'workflow_dispatch'
+            ) &&
+            (
+              contains(format(',{0},', vars.CI_LOCAL_PLATFORMS), ',linux-x64,') ||
+              (github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.CI_ISOLATED_MAIN == 'true')
+            )
+          ) && format('["self-hosted","tg-portal-main","tg-run-{0}-{1}"]', github.run_id, github.run_attempt)
+          || '"ubuntu-latest"'
+        }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -66,7 +83,7 @@ jobs:
 
   static:
     needs: plan
-    runs-on: ${{ needs.plan.outputs.main_runner || 'ubuntu-latest' }}
+    runs-on: ${{ fromJSON(needs.plan.outputs.main_runner || '"ubuntu-latest"') }}
     timeout-minutes: 20
     env:
       PORTAL_DATA_BRANDS: tiangong_lca
@@ -111,7 +128,7 @@ jobs:
       local-receipt: ${{ steps.publish.outputs.receipt }}
       build-id: ${{ steps.upload.outputs.artifact-id }}
     if: needs.plan.outputs.mode != 'docs-only'
-    runs-on: ${{ needs.plan.outputs.main_runner || 'ubuntu-latest' }}
+    runs-on: ${{ fromJSON(needs.plan.outputs.main_runner || '"ubuntu-latest"') }}
     timeout-minutes: 15
     env:
       PORTAL_DATA_BRANDS: tiangong_lca
@@ -160,7 +177,7 @@ jobs:
   browser-core:
     needs: [plan, browser-build]
     if: needs.plan.outputs.mode != 'docs-only'
-    runs-on: ${{ needs.plan.outputs.main_runner || 'ubuntu-latest' }}
+    runs-on: ${{ fromJSON(needs.plan.outputs.main_runner || '"ubuntu-latest"') }}
     timeout-minutes: 20
     env:
       PORTAL_DATA_BRANDS: tiangong_lca
@@ -222,12 +239,12 @@ jobs:
           digest-mismatch: error
           path: test-results/ci-production-build
 
-      - name: Production integration gates (shard 1/4)
+      - name: Production integration gates (shard 1/2)
         env:
           SEO_CHECKER_PATH: ${{ github.workspace }}/scripts/vendor/workspace-seo/check.py
           PORTAL_SEO_EVIDENCE: "1"
           BAIDU_SITE_VERIFICATION: ci-public-baidu-marker
-        run: node scripts/ci-e2e-shard.mjs --shard 1 --total 4 --reuse-build
+        run: node scripts/ci-e2e-shard.mjs --shard 1 --total 2 --reuse-build
 
       - name: Upload shared SEO checker report
         if: always()
@@ -238,15 +255,15 @@ jobs:
           if-no-files-found: warn
 
   browser-secondary:
-    name: browser-secondary (shard ${{ matrix.shard }}/4)
+    name: browser-secondary (shard ${{ matrix.shard }}/2)
     needs: [plan, browser-build]
     if: needs.plan.outputs.mode != 'docs-only'
-    runs-on: ${{ needs.plan.outputs.main_runner || 'ubuntu-latest' }}
+    runs-on: ${{ fromJSON(needs.plan.outputs.main_runner || '"ubuntu-latest"') }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: [2, 3, 4]
+        shard: [2]
     env:
       PORTAL_DATA_BRANDS: tiangong_lca
       PORTAL_EDGE_HMAC_SECRET: portal_bundle_secret_sentinel_v1
@@ -303,10 +320,10 @@ jobs:
           digest-mismatch: error
           path: test-results/ci-production-build
 
-      - name: Production integration gates (shard ${{ matrix.shard }}/4)
+      - name: Production integration gates (shard ${{ matrix.shard }}/2)
         env:
           BAIDU_SITE_VERIFICATION: ci-public-baidu-marker
-        run: node scripts/ci-e2e-shard.mjs --shard ${{ matrix.shard }} --total 4 --reuse-build
+        run: node scripts/ci-e2e-shard.mjs --shard ${{ matrix.shard }} --total 2 --reuse-build
 
   browser:
     if: ${{ always() }}
@@ -333,7 +350,7 @@ jobs:
   atlas-parity:
     needs: plan
     if: needs.plan.outputs.mode != 'docs-only'
-    runs-on: ${{ needs.plan.outputs.main_runner || 'ubuntu-latest' }}
+    runs-on: ${{ fromJSON(needs.plan.outputs.main_runner || '"ubuntu-latest"') }}
     timeout-minutes: 15
     env:
       PORTAL_DATA_BRANDS: tiangong_lca
@@ -385,12 +402,12 @@ jobs:
     name: components (shard ${{ matrix.shard }})
     needs: plan
     if: needs.plan.outputs.mode != 'docs-only'
-    runs-on: ${{ needs.plan.outputs.main_runner || 'ubuntu-latest' }}
+    runs-on: ${{ fromJSON(needs.plan.outputs.main_runner || '"ubuntu-latest"') }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: ["1/4", "2/4", "3/4", "4/4"]
+        shard: ["1/2", "2/2"]
     env:
       PORTAL_DATA_BRANDS: tiangong_lca
       PORTAL_EDGE_HMAC_SECRET: portal_bundle_secret_sentinel_v1
@@ -415,7 +432,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build component workspace
-        if: matrix.shard == '1/4'
+        if: matrix.shard == '1/2'
         run: pnpm build:storybook
 
       - name: Restore Playwright Chromium cache

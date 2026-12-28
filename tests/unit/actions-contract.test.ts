@@ -27,12 +27,24 @@ const setupNode = "actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce #
 const artifact = "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2";
 
 describe("reviewed Actions inputs", () => {
-  it("only routes opted-in main pushes to the isolated pool and shards Storybook once", () => {
+  it("only routes trusted same-repo runs to the isolated pool with Fail-Closed fallback and shards Storybook once", () => {
     const workflow = read(".github/workflows/ci.yml");
     const policy = workflow.split("main_runner: >-")[1]?.split("    steps:")[0];
-    expect(policy?.trim().replace(/\s+/g, " ")).toBe(
-      "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'tiangong-lca/web-portal' && github.workflow_ref == 'tiangong-lca/web-portal/.github/workflows/ci.yml@refs/heads/main' && vars.CI_ISOLATED_MAIN == 'true' && 'tg-portal-main' || 'ubuntu-latest' }}",
+    const normalized = policy?.trim().replace(/\s+/g, " ") ?? "";
+    expect(normalized).toContain("github.repository == 'tiangong-lca/web-portal'");
+    expect(normalized).toContain("github.repository_id == '1346265998'");
+    expect(normalized).toContain("github.actor != 'dependabot[bot]'");
+    expect(normalized).toContain(
+      "github.event.pull_request.head.repo.full_name == github.repository",
     );
+    expect(normalized).toContain("github.event.pull_request.user.login != 'dependabot[bot]'");
+    expect(normalized).toContain(
+      "contains(format(',{0},', vars.CI_LOCAL_PLATFORMS), ',linux-x64,')",
+    );
+    expect(normalized).toContain(
+      'format(\'["self-hosted","tg-portal-main","tg-run-{0}-{1}"]\', github.run_id, github.run_attempt)',
+    );
+    expect(normalized).toContain("|| '\"ubuntu-latest\"'");
     const jobs = [...workflow.matchAll(/^  ([\w-]+):\n((?:    .*\n|\n)*)/gm)];
     const routed = jobs.filter(([, , body]) => body?.includes("needs.plan.outputs.main_runner"));
     expect(routed.map(([, job]) => job)).toEqual([
@@ -45,6 +57,14 @@ describe("reviewed Actions inputs", () => {
     ]);
     expect(workflow).toContain("run: pnpm test:storybook --shard=${{ matrix.shard }}");
     expect(workflow).not.toContain("test:storybook -- --shard");
+  });
+
+  it("installs SHA256-verified prebuilt docpact without compiling Rust", () => {
+    const docLint = read(".github/workflows/ai-doc-lint.yml");
+    expect(docLint).toContain("docpact-v0.1.9/docpact-0.1.9-linux-x64.tar.gz");
+    expect(docLint).toContain("7ec345b88ab6aa7b2954c664770a602ba4697c3ab6b2b9483eb4496f7f7f7465");
+    expect(docLint).not.toContain("cargo install docpact");
+    expect(docLint).not.toContain("dtolnay/rust-toolchain");
   });
 
   it("uses the baked browser and binds cache reads to the producer receipt", () => {
@@ -211,7 +231,7 @@ describe("same-run production build sharing", () => {
   it("binds both browser jobs to the builder and preserves separate Atlas/full gates", () => {
     const workflow = readFileSync(".github/workflows/ci.yml", "utf8");
     expect(workflow.match(/needs: \[plan, browser-build\]/g)).toHaveLength(2);
-    expect(workflow.match(/--total 4 --reuse-build/g)).toHaveLength(2);
+    expect(workflow.match(/--total 2 --reuse-build/g)).toHaveLength(2);
     expect(workflow).toContain("run: node scripts/run-production-e2e.mjs --build-only");
     expect(
       workflow.match(

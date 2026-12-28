@@ -1,8 +1,8 @@
 version: 1
 layout: repo
-lastReviewedAt: "2026-11-29"
-lastReviewedCommit: "4d8155d642ce92406ea74431e80802ce3f31c00f"
-lastReviewedNote: "Portal #166: reviewed current-Main/security/policy composition, the retained exact Actions contract route and unchanged ownership/security/publication requirements; fresh full candidate qualification remains pending."
+lastReviewedAt: "2026-12-29"
+lastReviewedCommit: "cd4e9c04cf3e79bc834ca0e05989ad214dd462d0"
+lastReviewedNote: "Reviewed governance config for fail-closed CI_LOCAL_PLATFORMS routing on trusted PRs, 2+2 sharding in ci.yml, and SHA256-verified prebuilt docpact 0.1.9 in ai-doc-lint.yml."
 
 catalog:
   repos:

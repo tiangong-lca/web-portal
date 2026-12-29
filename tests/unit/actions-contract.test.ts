@@ -75,9 +75,9 @@ describe("reviewed Actions inputs", () => {
     expect(workflow.split('chromium.launch({ channel: "chromium" })')).toHaveLength(5);
     expect(workflow).not.toContain("pnpm exec playwright install chromium");
     expect(workflow).toContain("local-receipt: ${{ steps.publish.outputs.receipt }}");
-    expect(workflow).toContain("if: steps.publish.outputs.receipt == ''\n        id: upload");
+    expect(workflow).toContain("name: Upload exact production build\n        id: upload");
     expect(workflow.split("if: needs.browser-build.outputs.local-receipt != ''")).toHaveLength(3);
-    expect(workflow.split("if: needs.browser-build.outputs.local-receipt == ''")).toHaveLength(3);
+    expect(workflow.split("if: steps.local_cache.outputs.hit != 'true'")).toHaveLength(3);
     expect(
       workflow.split("BUILD_RECEIPT: ${{ needs.browser-build.outputs.local-receipt }}"),
     ).toHaveLength(3);
@@ -92,17 +92,19 @@ describe("reviewed Actions inputs", () => {
       ...workflow.matchAll(/      - name: Set up Node\n([\s\S]*?)(?=\n      - name:)/g),
     ];
     expect(setupSteps).toHaveLength(count);
+    const expectedSetup =
+      path === ".github/workflows/ci.yml"
+        ? `uses: ${setupNode}\n        with:\n          node-version-file: .node-version\n          package-manager-cache: \${{ runner.environment == 'github-hosted' }}`
+        : `uses: ${setupNode}\n        with:\n          node-version-file: .node-version`;
     for (const [, step] of setupSteps) {
-      expect(step?.trim()).toBe(
-        `uses: ${setupNode}\n        with:\n          node-version-file: .node-version`,
-      );
+      expect(step?.trim()).toBe(expectedSetup);
     }
     expect(
       workflow.match(/corepack enable\n          corepack prepare pnpm@11\.24\.0 --activate/g),
     ).toHaveLength(count);
     expect(workflow.match(/run: pnpm install --frozen-lockfile\n/g)).toHaveLength(count);
     expect(workflow).not.toMatch(
-      /pnpm\/action-setup@|cache:|registry-url:|NODE_AUTH_TOKEN|ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION/,
+      /pnpm\/action-setup@|(?<!package-manager-)cache:|registry-url:|NODE_AUTH_TOKEN|ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION/,
     );
   });
 

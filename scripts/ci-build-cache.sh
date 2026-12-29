@@ -29,6 +29,9 @@ case "$1" in
       printf '%s  %s\n' "${hashes[i]}" "$file" | sha256sum --check --strict
     done
     mv "$tmp/manifest.json" "$tmp/next-build.tar.gz" "$dir/"
+    if [ -n "${GITHUB_OUTPUT:-}" ]; then
+      printf 'hit=true\n' >> "$GITHUB_OUTPUT"
+    fi
     ;;
   *) exit 2 ;;
 esac

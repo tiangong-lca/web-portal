@@ -91,17 +91,27 @@ describe("reviewed Actions inputs", () => {
     const setupSteps = [
       ...workflow.matchAll(/      - name: Set up Node\n([\s\S]*?)(?=\n      - name:)/g),
     ];
-    expect(setupSteps).toHaveLength(count);
-    const expectedSetup =
-      path === ".github/workflows/ci.yml"
-        ? `uses: ${setupNode}\n        with:\n          node-version-file: .node-version\n          package-manager-cache: \${{ runner.environment == 'github-hosted' }}`
-        : `uses: ${setupNode}\n        with:\n          node-version-file: .node-version`;
-    for (const [, step] of setupSteps) {
-      expect(step?.trim()).toBe(expectedSetup);
+    if (path === ".github/workflows/ci.yml") {
+      // 6 full-install jobs + 1 lightweight lockfile-only security-audit gate
+      expect(setupSteps).toHaveLength(count + 1);
+      const fullSetup = `uses: ${setupNode}\n        with:\n          node-version-file: .node-version\n          package-manager-cache: \${{ runner.environment == 'github-hosted' }}`;
+      const auditSetup = `uses: ${setupNode}\n        with:\n          node-version-file: .node-version\n          package-manager-cache: false`;
+      const trimmed = setupSteps.map(([, step]) => step?.trim());
+      expect(trimmed.filter((s) => s === fullSetup)).toHaveLength(count);
+      expect(trimmed.filter((s) => s === auditSetup)).toHaveLength(1);
+      expect(
+        workflow.match(/corepack enable\n          corepack prepare pnpm@11\.24\.0 --activate/g),
+      ).toHaveLength(count + 1);
+    } else {
+      expect(setupSteps).toHaveLength(count);
+      const expectedSetup = `uses: ${setupNode}\n        with:\n          node-version-file: .node-version`;
+      for (const [, step] of setupSteps) {
+        expect(step?.trim()).toBe(expectedSetup);
+      }
+      expect(
+        workflow.match(/corepack enable\n          corepack prepare pnpm@11\.24\.0 --activate/g),
+      ).toHaveLength(count);
     }
-    expect(
-      workflow.match(/corepack enable\n          corepack prepare pnpm@11\.24\.0 --activate/g),
-    ).toHaveLength(count);
     expect(workflow.match(/run: pnpm install --frozen-lockfile\n/g)).toHaveLength(count);
     expect(workflow).not.toMatch(
       /pnpm\/action-setup@|(?<!package-manager-)cache:|registry-url:|NODE_AUTH_TOKEN|ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION/,
@@ -256,6 +266,9 @@ describe("same-run production build sharing", () => {
     const atlas = workflow.split("  atlas-parity:")[1]?.split("  components-shard:")[0];
     expect(atlas).toContain("PORTAL_BRAND: atlas");
     expect(atlas).not.toContain("reuse-build");
-    expect(workflow).toContain("needs: [plan, static, browser, atlas-parity, components]");
+    expect(workflow).toContain("needs: [plan, security-audit]");
+    expect(workflow).toContain(
+      "needs: [plan, security-audit, static, browser, atlas-parity, components]",
+    );
   });
 });

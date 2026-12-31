@@ -29,8 +29,8 @@ overrides:
   next>sharp: 0.35.5
   # Keep Storybook's environment loader on the same compatible Next maintenance line.
   vite-plugin-storybook-nextjs>@next/env: 16.4.6
-  # Security overrides for transitive high advisories (tar >= 8.0.2, ws >= 8.23.0).
-  "skills>tar": ">=8.0.2"
+  # Security overrides for transitive high advisories (tar >= 8.1.5, ws >= 8.23.4).
+  "skills>tar": ">=8.1.5"
   # GHSA-wp8c-jm64-5g84: patch jsdom's parse5 8.x parser without changing jsdom major.
   "jsdom>parse5": "8.1.1"
   # GHSA-rfgr-cjwv-66j6: patch Babel's semver 6.x range to 6.3.2 without changing major API.
@@ -39,7 +39,7 @@ overrides:
   "@joshwooding/vite-plugin-react-docgen-typescript>glob": "14.0.6"
   # GHSA-px8p-9vwx-vf98: patch mapshaper's fflate ZIP64 infinite loop.
   "mapshaper>fflate": "0.8.3"
-  "ws@^8": ">=8.23.0"
+  "ws@^8": ">=8.23.4"
 pnpmfile: scripts/pnpm-hooks.cjs
 minimumReleaseAgeExclude:
   - "@next/env@16.4.2"

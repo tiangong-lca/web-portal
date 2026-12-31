@@ -119,12 +119,33 @@ jobs:
           SITE_URL: http://localhost:3000
         run: pnpm check
 
-      - name: Audit vulnerabilities
-        if: needs.plan.outputs.mode != 'docs-only'
+  security-audit:
+    needs: plan
+    if: needs.plan.outputs.mode != 'docs-only'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
+      - name: Enable exact pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@11.24.0 --activate
+
+      - name: Audit vulnerabilities (fail-fast gate)
         run: pnpm check:vulnerabilities
 
   browser-build:
-    needs: plan
+    needs: [plan, security-audit]
     outputs:
       local-receipt: ${{ steps.publish.outputs.receipt }}
       build-id: ${{ steps.upload.outputs.artifact-id }}
@@ -355,7 +376,7 @@ jobs:
           fi
 
   atlas-parity:
-    needs: plan
+    needs: [plan, security-audit]
     if: needs.plan.outputs.mode != 'docs-only'
     runs-on: ${{ fromJSON(needs.plan.outputs.main_runner || '"ubuntu-latest"') }}
     timeout-minutes: 15
@@ -408,7 +429,7 @@ jobs:
 
   components-shard:
     name: components (shard ${{ matrix.shard }})
-    needs: plan
+    needs: [plan, security-audit]
     if: needs.plan.outputs.mode != 'docs-only'
     runs-on: ${{ fromJSON(needs.plan.outputs.main_runner || '"ubuntu-latest"') }}
     timeout-minutes: 20
@@ -486,13 +507,14 @@ jobs:
 
   validate:
     if: ${{ always() }}
-    needs: [plan, static, browser, atlas-parity, components]
+    needs: [plan, security-audit, static, browser, atlas-parity, components]
     runs-on: ubuntu-latest
     steps:
       - name: Require all gates
         env:
           MODE: ${{ needs.plan.outputs.mode }}
           PLAN_RESULT: ${{ needs.plan.result }}
+          SECURITY_AUDIT_RESULT: ${{ needs.security-audit.result }}
           STATIC_RESULT: ${{ needs.static.result }}
           BROWSER_RESULT: ${{ needs.browser.result }}
           ATLAS_PARITY_RESULT: ${{ needs.atlas-parity.result }}
@@ -504,7 +526,9 @@ jobs:
           test "$BROWSER_RESULT" = success
           test "$COMPONENTS_RESULT" = success
           if [ "$MODE" = "docs-only" ]; then
+            test "$SECURITY_AUDIT_RESULT" = skipped -o "$SECURITY_AUDIT_RESULT" = success
             test "$ATLAS_PARITY_RESULT" = skipped -o "$ATLAS_PARITY_RESULT" = success
           else
+            test "$SECURITY_AUDIT_RESULT" = success
             test "$ATLAS_PARITY_RESULT" = success
           fi

@@ -261,4 +261,61 @@ describe("same-run production build sharing", () => {
       "needs: [plan, security-audit, static, browser, atlas-parity, components]",
     );
   });
+
+  it("classifies source-to-docs renames as full CI lane (fail-closed, --no-renames -z)", () => {
+    const workflow = readFileSync(".github/workflows/ci.yml", "utf8");
+    expect(workflow).toContain('if ! git diff --no-renames --name-only -z "$BASE_SHA" HEAD');
+    const stepBody = workflow
+      .split("- name: Classify CI lane (fail-closed)")[1]
+      ?.split("  static:")[0];
+    const runScript = stepBody?.split("        run: |\n")[1];
+    expect(runScript).toBeTruthy();
+    const script = (runScript ?? "").replace(/^          /gm, "");
+
+    const runClassify = (cwd: string, baseSha: string) => {
+      const outPath = join(cwd, ".gh-output");
+      writeFileSync(outPath, "");
+      execFileSync("bash", ["-c", script], {
+        cwd,
+        env: {
+          ...process.env,
+          EVENT_NAME: "pull_request",
+          BASE_SHA: baseSha,
+          HAS_FULL_LABEL: "false",
+          GITHUB_OUTPUT: outPath,
+        },
+        stdio: "pipe",
+      });
+      return readFileSync(outPath, "utf8").trim();
+    };
+
+    const root = directory();
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd: root, stdio: "pipe", encoding: "utf8" }).trim();
+    git("init", "--quiet");
+    git("config", "user.name", "CI fixture");
+    git("config", "user.email", "ci@example.invalid");
+    git("config", "core.hooksPath", "/dev/null");
+    mkdirSync(join(root, "src"), { recursive: true });
+    mkdirSync(join(root, "docs"), { recursive: true });
+    writeFileSync(join(root, "src/critical.ts"), "export const critical = 1;\n");
+    writeFileSync(join(root, "docs/guide.md"), "# Guide\n");
+    git("add", "src/critical.ts", "docs/guide.md");
+    git("commit", "--quiet", "-m", "base");
+    const baseSha = git("rev-parse", "HEAD");
+
+    // 1. Renaming a tracked source file into docs/ MUST trigger full CI (not docs-only)
+    git("mv", "src/critical.ts", "docs/critical.ts");
+    git("commit", "--quiet", "-m", "rename source into docs");
+    expect(runClassify(root, baseSha)).toBe("mode=full");
+
+    // 2. Pure docs-only rename stays docs-only
+    const afterSourceMove = git("rev-parse", "HEAD");
+    git("mv", "docs/guide.md", "docs/guide-renamed.md");
+    git("commit", "--quiet", "-m", "rename doc only");
+    expect(runClassify(root, afterSourceMove)).toBe("mode=docs-only");
+
+    // 3. Invalid BASE_SHA fails closed to full
+    expect(runClassify(root, "0000000000000000000000000000000000000000")).toBe("mode=full");
+  });
 });

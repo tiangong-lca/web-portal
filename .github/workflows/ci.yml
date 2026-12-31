@@ -62,9 +62,15 @@ jobs:
             echo "mode=full" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          diff_out="$(mktemp)"
+          trap 'rm -f "$diff_out"' EXIT
+          if ! git diff --no-renames --name-only -z "$BASE_SHA" HEAD > "$diff_out"; then
+            echo "mode=full" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           docs_only="true"
           file_count=0
-          while IFS= read -r file; do
+          while IFS= read -r -d '' file; do
             [ -n "$file" ] || continue
             file_count=$((file_count + 1))
             case "$file" in
@@ -74,7 +80,7 @@ jobs:
                 break
                 ;;
             esac
-          done < <(git diff --name-only "$BASE_SHA" HEAD)
+          done < "$diff_out"
           if [ "$file_count" -gt 0 ] && [ "$docs_only" = "true" ]; then
             echo "mode=docs-only" >> "$GITHUB_OUTPUT"
           else
